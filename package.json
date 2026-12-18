@@ -1,0 +1,24 @@
+{
+  "name": "mizan-freelance",
+  "version": "1.0.0",
+  "description": "ميزان — تطبيق إدارة مصاريف ودخل طبيب التخدير بالكتابة الحرة وتحليل الأنماط ومزامنة Google Sheets",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "serve": "npx -y http-server www -p 8080 -c-1",
+    "cap:sync": "npx cap sync android",
+    "build:apk": "npx cap sync android && ./android/gradlew -p android assembleRelease",
+    "build:debug": "npx cap sync android && ./android/gradlew -p android assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/haptics": "^7.0.5",
+    "@capacitor/share": "^7.0.4",
+    "@capacitor/status-bar": "^7.0.6"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "appId": "com.mizan.freelance",
+  "appName": "ميزان",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0D6E6E",
+    "allowMixedContent": false,
+    "captureInput": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "style": "LIGHT",
+      "backgroundColor": "#0D6E6E"
+    }
+  }
+}

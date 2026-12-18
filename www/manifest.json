@@ -10,7 +10,7 @@
   "orientation": "portrait",
   "background_color": "#0D6E6E",
   "theme_color": "#0D6E6E",
-  "categories": ["finance", "productivity", "medical"],
+  "categories": ["finance", "productivity", "business"],
   "icons": [
     { "src": "./icons/icon-72.png", "sizes": "72x72", "type": "image/png" },
     { "src": "./icons/icon-96.png", "sizes": "96x96", "type": "image/png" },
@@ -29,8 +29,8 @@
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "تسجيل حالة / نبطشية",
-      "short_name": "حالة جديدة",
+      "name": "تسجيل دخل أو دفعة عميل",
+      "short_name": "دخل جديد",
       "url": "./index.html#income",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     },

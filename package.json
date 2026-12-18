@@ -1,7 +1,7 @@
 {
   "name": "mizan-freelance",
   "version": "1.0.0",
-  "description": "ميزان — تطبيق إدارة مصاريف ودخل طبيب التخدير بالكتابة الحرة وتحليل الأنماط ومزامنة Google Sheets",
+  "description": "ميزان للفريلانسرز — تطبيق مالي ذكي أوفلاين أولاً للفريلانسرز وأصحاب الدخل المتغير (Android APK + iPhone PWA)",
   "private": true,
   "type": "module",
   "scripts": {

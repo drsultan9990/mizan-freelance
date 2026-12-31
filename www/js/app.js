@@ -57,7 +57,10 @@ import {
   getPeriodRange,
   filterByRange,
   summarizeTransactions,
-  fromIsoDate
+  fromIsoDate,
+  suggestNextMonthLabel,
+  closeCurrentMonthInState,
+  reopenLastClosedMonthInState
 } from './analytics.js';
 import {
   renderCashflowChart,
@@ -1088,6 +1091,17 @@ function renderHomeView(root) {
             <span style="white-space:nowrap">متوقع <strong class="num">${formatMoney(outlookProjected)}</strong> ←</span>
           </button>
         ` : ''}
+        ${ui.homePeriod === 'month' ? `
+          <div style="margin-top:9px;padding-top:8px;border-top:1px dashed rgba(255,255,255,0.18);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <span style="font-size:0.7rem;opacity:0.86">
+              ${curRange.isCustomCycle ? `📅 دورة مخصصة منذ ${esc(curRange.startIso)}` : `📅 ${esc(curRange.label)}`}
+              ${(state.closedMonths?.length || 0) > 0 ? ` • ${formatNum(state.closedMonths.length)} شهر مقفول` : ''}
+            </span>
+            <button type="button" id="btn-close-month-home" style="padding:5px 11px;border-radius:999px;border:1px solid rgba(255,255,255,0.32);background:rgba(255,255,255,0.14);color:#fff;font-family:inherit;font-size:0.72rem;font-weight:700;cursor:pointer">
+              🔒 قفل الشهر وبدء شهر جديد
+            </button>
+          </div>
+        ` : ''}
       </section>
 
       <section class="quick-card" aria-label="تسجيل سريع بالكتابة أو بصورة">
@@ -1126,8 +1140,14 @@ function renderHomeView(root) {
 
       ${(() => {
         const today = new Date();
-        const mRange = getPeriodRange('month', 0, { weekStart: state.settings.weekStart ?? 6, refDate: today });
-        const remDays = Math.max(1, mRange.totalDays - today.getDate() + 1);
+        const todayNoon = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12, 0, 0);
+        const mRange = getPeriodRange('month', 0, {
+          weekStart: state.settings.weekStart ?? 6,
+          refDate: today,
+          activeMonthCycle: state.settings.activeMonthCycle || null,
+          closedMonths: state.closedMonths || []
+        });
+        const remDays = Math.max(1, Math.floor((mRange.end - todayNoon) / 86400000) + 1);
         const mCur = ui.homePeriod === 'month' ? cur : computeAnalytics(state, 'month', 0).cur;
         const baseLeft = isAfterAll ? mCur.net : mCur.netCash;
         const safeDay = baseLeft > 0 ? Math.floor(baseLeft / remDays) : 0;
@@ -1272,6 +1292,7 @@ function renderHomeView(root) {
       if (q) setTimeout(() => sendAssistantMessage(q), 40);
     });
   });
+  document.getElementById('btn-close-month-home')?.addEventListener('click', openCloseMonthModal);
   document.getElementById('scan-img-btn')?.addEventListener('click', () => openImageScanModal());
   document.getElementById('btn-scan-header')?.addEventListener('click', () => openImageScanModal());
   document.getElementById('voice-btn')?.addEventListener('click', toggleVoiceInput);
@@ -1569,9 +1590,16 @@ function renderLedgerView(root) {
   let filtered = [...state.transactions];
 
   if (ui.ledgerScope === 'week' || ui.ledgerScope === 'month' || ui.ledgerScope === 'year') {
-    const r = getPeriodRange(ui.ledgerScope, ui.ledgerOffset, { weekStart: state.settings.weekStart });
+    const r = getPeriodRange(ui.ledgerScope, ui.ledgerOffset, {
+      weekStart: state.settings.weekStart,
+      activeMonthCycle: state.settings.activeMonthCycle || null,
+      closedMonths: state.closedMonths || []
+    });
     rangeLabel = r.label;
-    filtered = filterByRange(filtered, r.startIso, r.endIso);
+    filtered = filterByRange(filtered, r.startIso, r.endIso, {
+      startedAt: r.startedAt,
+      endedAt: r.endedAt
+    });
   } else if (ui.ledgerScope === 'custom') {
     if (ui.ledgerCustomFrom) filtered = filtered.filter((t) => t.date >= ui.ledgerCustomFrom);
     if (ui.ledgerCustomTo) filtered = filtered.filter((t) => t.date <= ui.ledgerCustomTo);
@@ -4829,6 +4857,46 @@ function renderSettingsView(root) {
 
       <section class="card">
         <div class="card-header">
+          <div>
+            <h2 class="card-title">🔒 إغلاق الشهر ودورات الشهور</h2>
+            <span class="card-sub">اقفل الشهر الحالي في أي يوم وابدأ شهر جديد (مع خيار ترحيل الرصيد المتبقي) بدون حذف أي عمليات قديمة</span>
+          </div>
+        </div>
+        <div style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:10px;line-height:1.55">
+          ${s.activeMonthCycle
+            ? `الدورة النشطة حالياً: <strong>${esc(s.activeMonthCycle.label || 'دورة مخصصة')}</strong> (بدأت يوم <span class="num">${esc(s.activeMonthCycle.startIso)}</span>)`
+            : 'تعمل حالياً بنظام <strong>الشهر الميلادي العادي</strong> (من يوم 1 حتى آخر الشهر).'}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-close-month-settings">🔒 قفل الشهر وبدء شهر جديد</button>
+          ${(state.closedMonths?.length || 0) > 0 ? `<button type="button" class="btn btn-outline btn-sm" id="btn-reopen-last-month">↩ التراجع عن آخر إغلاق</button>` : ''}
+          ${s.activeMonthCycle ? `<button type="button" class="btn btn-soft btn-sm" id="btn-reset-calendar-month">الرجوع للشهر الميلادي العادي</button>` : ''}
+        </div>
+        ${(state.closedMonths?.length || 0) > 0 ? `
+          <div class="divider" style="margin:12px 0 8px"></div>
+          <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:8px">أرشيف الشهور المقفولة (${formatNum(state.closedMonths.length)}):</div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            ${state.closedMonths.slice(0, 8).map((cm) => `
+              <div style="padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2,var(--bg));display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <div style="min-width:0">
+                  <div style="font-size:0.82rem;font-weight:700">${esc(cm.label)}</div>
+                  <div style="font-size:0.71rem;color:var(--text-muted)">
+                    <span class="num">${esc(cm.startIso)} → ${esc(cm.endIso)}</span> • ${formatNum(cm.txCount || 0)} عملية
+                    ${cm.carryOverAmount > 0 ? ` • مرحّل: <strong class="num">${formatMoney(cm.carryOverAmount)}</strong>` : ''}
+                  </div>
+                </div>
+                <div style="text-align:left;font-size:0.74rem;line-height:1.45">
+                  <div>دخل: <strong class="num" style="color:var(--income)">${formatMoney(cm.incomeCollected)}</strong> | صرف: <strong class="num" style="color:var(--expense)">${formatMoney(cm.expense)}</strong></div>
+                  <div>صافي الكاش: <strong class="num">${formatMoney(cm.netCash)}</strong></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </section>
+
+      <section class="card">
+        <div class="card-header">
           <h2 class="card-title">النسخ الاحتياطي وإدارة البيانات</h2>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -4992,6 +5060,24 @@ function renderSettingsView(root) {
     state.settings.monthlyBudget = Math.max(0, Number(e.target.value) || 0);
     persist(false);
     showToast('تم حفظ الميزانية الشهرية');
+  });
+  document.getElementById('btn-close-month-settings')?.addEventListener('click', openCloseMonthModal);
+  document.getElementById('btn-reopen-last-month')?.addEventListener('click', () => {
+    const last = state.closedMonths?.[0];
+    if (!last) return;
+    if (!confirm(`التراجع عن إغلاق "${last.label}" والرجوع إليه${last.carryOverAmount > 0 ? ` (سيتم حذف قيد الرصيد المرحّل ${formatMoney(last.carryOverAmount)})` : ''}؟`)) return;
+    reopenLastClosedMonthInState(state);
+    persist(false);
+    triggerHaptic('medium');
+    showToast(`تم التراجع وإعادة فتح "${last.label}"`);
+    render();
+  });
+  document.getElementById('btn-reset-calendar-month')?.addEventListener('click', () => {
+    if (!confirm('الرجوع لحساب الشهور بنظام الشهر الميلادي العادي (من يوم 1 لآخر الشهر)؟ لن يتم حذف أي عمليات.')) return;
+    state.settings.activeMonthCycle = null;
+    persist(false);
+    showToast('تم الرجوع للشهر الميلادي العادي');
+    render();
   });
   document.getElementById('btn-cat-budgets')?.addEventListener('click', openCategoryBudgetsModal);
   document.getElementById('btn-add-rec')?.addEventListener('click', openAddRecurringModal);
@@ -6396,6 +6482,92 @@ function openAppsScriptModal() {
 }
 
 /** Per-Category Monthly Budgets Modal */
+function openCloseMonthModal() {
+  const now = new Date();
+  const snap = computeAnalytics(state, 'month', 0, now);
+  const suggestedLabel = suggestNextMonthLabel(now);
+  const defaultCarry = Math.max(0, Math.round(snap.cur.netCash));
+  const hasPositiveCarry = defaultCarry > 0;
+
+  const html = `
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2,var(--bg))">
+        <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px">ملخص الشهر الحالي (${esc(snap.curRange.label)} • ${formatNum(snap.cur.totalCount)} عملية)</div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center">
+          <div>
+            <div style="font-size:0.7rem;color:var(--text-muted)">الدخل</div>
+            <strong class="num" style="font-size:0.86rem;color:var(--income)">${formatMoney(snap.cur.incomeCollected)}</strong>
+          </div>
+          <div>
+            <div style="font-size:0.7rem;color:var(--text-muted)">المصاريف</div>
+            <strong class="num" style="font-size:0.86rem;color:var(--expense)">${formatMoney(snap.cur.expense)}</strong>
+          </div>
+          <div>
+            <div style="font-size:0.7rem;color:var(--text-muted)">صافي الكاش</div>
+            <strong class="num" style="font-size:0.86rem;color:var(--primary)">${formatMoney(snap.cur.netCash)}</strong>
+          </div>
+        </div>
+        ${snap.cur.expenseCredit > 0 ? `<div style="margin-top:6px;font-size:0.72rem;color:var(--text-muted);text-align:center">يشمل كريديت مؤجل: <strong class="num">${formatMoney(snap.cur.expenseCredit)}</strong> • صافي بعد الكريديت: <strong class="num">${formatMoney(snap.cur.net)}</strong></div>` : ''}
+      </div>
+
+      <div class="field">
+        <label for="cm-label">اسم الشهر / الدورة الجديدة</label>
+        <input type="text" id="cm-label" class="input" value="${esc(suggestedLabel)}" placeholder="مثال: يناير 2027" />
+      </div>
+
+      <div style="padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface)">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.82rem;font-weight:600">
+          <input type="checkbox" id="cm-carry-chk" ${hasPositiveCarry ? 'checked' : ''} style="width:17px;height:17px;accent-color:var(--primary)" />
+          <span>ترحيل الرصيد المتبقي كـ «رصيد مرحّل» في بداية الشهر الجديد</span>
+        </label>
+        <div id="cm-carry-wrap" style="margin-top:8px;${hasPositiveCarry ? '' : 'display:none'}">
+          <label for="cm-carry-amt" style="font-size:0.74rem;color:var(--text-muted);display:block;margin-bottom:4px">المبلغ المرحّل (${esc(state.settings.currencySymbol)}) — عدّله لو عايز ترحّل مبلغ محدد</label>
+          <input type="number" id="cm-carry-amt" class="input num" min="0" step="any" value="${defaultCarry}" />
+        </div>
+      </div>
+
+      <div style="font-size:0.74rem;color:var(--text-muted);line-height:1.6">
+        ✓ لن يتم حذف أي عمليات قديمة — كل عملياتك تظل محفوظة في السجل والتقارير السنوية، وسيتم حفظ ملخص هذا الشهر في أرشيف الشهور المقفولة (ويمكنك التراجع عن الإغلاق في أي وقت من الإعدادات).
+      </div>
+
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
+        <button type="button" class="btn btn-outline btn-sm" id="cm-cancel">إلغاء</button>
+        <button type="button" class="btn btn-primary btn-sm" id="cm-confirm">🔒 قفل الشهر وبدء شهر جديد</button>
+      </div>
+    </div>
+  `;
+
+  openModal('قفل الشهر الحالي وبدء شهر جديد', html, () => {
+    const chk = document.getElementById('cm-carry-chk');
+    const wrap = document.getElementById('cm-carry-wrap');
+    const amtInput = document.getElementById('cm-carry-amt');
+    chk?.addEventListener('change', () => {
+      if (wrap) wrap.style.display = chk.checked ? '' : 'none';
+    });
+    document.getElementById('cm-cancel')?.addEventListener('click', closeModal);
+    document.getElementById('cm-confirm')?.addEventListener('click', () => {
+      const nextLabel = (document.getElementById('cm-label')?.value || '').trim() || suggestedLabel;
+      const carryOver = Boolean(chk?.checked);
+      const carryOverAmount = carryOver ? Math.max(0, Number(amtInput?.value) || 0) : 0;
+      const res = closeCurrentMonthInState(state, {
+        label: nextLabel,
+        carryOver,
+        carryOverAmount,
+        now: new Date()
+      });
+      persist(false);
+      closeModal();
+      triggerHaptic('success');
+      showToast(
+        res.carryOverTx
+          ? `تم قفل "${res.closedRecord.label}" وبدء "${res.activeMonthCycle.label}" برصيد مرحّل ${formatMoney(res.carryOverTx.amount)}`
+          : `تم قفل "${res.closedRecord.label}" وبدء "${res.activeMonthCycle.label}" من الصفر`
+      );
+      render();
+    });
+  });
+}
+
 function openCategoryBudgetsModal() {
   openModal('حدود المصاريف الشهرية لكل فئة', `
     <p style="margin:0;font-size:0.79rem;color:var(--text-muted)">اترك القيمة 0 للفئات التي لا تحتاج حداً شهرياً.</p>

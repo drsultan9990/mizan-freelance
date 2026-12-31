@@ -83,7 +83,7 @@ export const PRESET_PCTS = {
   aggressive: { needs: 35, emergency: 25, wealth: 25, pro: 4, fuel: 4, leisure: 7 }
 };
 
-const CARRY_OVER_RE = /مرحل|مُرحّل|تسوية افتتاحية|رصيد افتتاحي|رصيد سابق|carry\s*over|opening balance/i;
+const CARRY_OVER_RE = /مرحل|مرحّل|مُرحّل|تسوية افتتاحية|رصيد افتتاحي|رصيد سابق|carry\s*over|opening balance/i;
 const FIXED_DESC_RE = /حضانة.*(اشتراك|شهر)|اشتراك.*حضانة|إيجار|ايجار|قسط|جمعية|جمعيه|فاتورة|باقة\s*الموبايل|الإنترنت|الانترنت|التليفون\s*الأرضي|كهرباء|مياه\s*حكوم|غاز\s*طبيعي|تأمين|صيانة\s*كمبوند|قرض|مصاريف\s*مدرس|rent|installment/i;
 const EXCEPTIONAL_DESC_RE = /استثنائي|استثنائيه|استثنائية|طارئ|طارئة|عملية\s*جراحية|عمرة|حج|سفرية|جهاز\s*كهرب|أثاث|اثاث|one[- ]?off/i;
 const DELIVERY_DESC_RE = /دليفري|دليفرى|طلبات|مطعم|شاورما|بيتزا|برجر|ماك|كنتاكي|مشويات|كريب|ساندوتش|كشري|عزومة|تسيباس|بلبن|talabat|elmenus|delivery/i;
@@ -244,10 +244,18 @@ export function computeSmartPlan(state, overrides = {}, refDate = new Date()) {
   const customPctsRaw = overrides.customPlanPcts || settings.customPlanPcts || { needs: 42, emergency: 20, wealth: 20, pro: 5, fuel: 6, leisure: 7 };
   const goldPrice = Math.max(0, Number(overrides.goldPricePerGram ?? settings.goldPricePerGram) || 0);
 
-  // Active calendar month summary (for upcoming salaries, installments, safe-daily, and outlook)
-  const curMonthRange = getPeriodRange('month', 0, { weekStart: settings.weekStart ?? 6, refDate });
+  // Active month cycle summary (for upcoming salaries, installments, safe-daily, and outlook)
+  const curMonthRange = getPeriodRange('month', 0, {
+    weekStart: settings.weekStart ?? 6,
+    refDate,
+    activeMonthCycle: settings.activeMonthCycle || null,
+    closedMonths: state.closedMonths || []
+  });
   const monthPrefix = curMonthRange.startIso.slice(0, 7);
-  const curMonthTxs = filterByRange(allTxs, curMonthRange.startIso, curMonthRange.endIso);
+  const curMonthTxs = filterByRange(allTxs, curMonthRange.startIso, curMonthRange.endIso, {
+    startedAt: curMonthRange.startedAt,
+    endedAt: curMonthRange.endedAt
+  });
   const curMonthSummary = summarizeTransactions(curMonthTxs);
 
   const win = detectTrackingWindow(allTxs, refDate);

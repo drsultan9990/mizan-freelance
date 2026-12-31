@@ -388,6 +388,7 @@ export const DEFAULT_SETTINGS = {
   theme: 'light', // 'light' | 'dark' | 'auto'
   weekStart: 6, // 6 = Saturday (Egypt default), 0 = Sunday, 1 = Monday
   monthStartDay: 1,
+  activeMonthCycle: null, // null = calendar month; or { startIso, startedAt, label }
   defaultMonthlySalary: 0,
   defaultSalarySource: '',
   weeklyBudget: 0,

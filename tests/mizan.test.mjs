@@ -1812,3 +1812,101 @@ test('37 CIB Pay & NFC contactless payment alerts parse accurately', async () =>
   assert.equal(r3[0].amount, 185);
   assert.equal(r3[0].paymentMethod, 'credit');
 });
+
+test('38 Close current month & start new month cycle (mid-day boundary, carry-over, archive, and undo)', async () => {
+  const { createInitialState, hydrateState } = await import('../www/js/storage.js');
+  const {
+    computeAnalytics,
+    closeCurrentMonthInState,
+    reopenLastClosedMonthInState
+  } = await import('../www/js/analytics.js');
+  const { isCarryOverIncome } = await import('../www/js/planner.js');
+
+  const st = createInitialState(false);
+  st.transactions = [
+    {
+      id: 't_inc_1',
+      date: '2026-12-10',
+      type: 'income',
+      amount: 10000,
+      category: 'freelance',
+      description: 'دفعة عميل',
+      paymentMethod: 'instapay',
+      status: 'settled',
+      createdAt: '2026-12-10T10:00:00.000Z'
+    },
+    {
+      id: 't_exp_1',
+      date: '2026-12-28',
+      type: 'expense',
+      amount: 3500,
+      category: 'basics',
+      description: 'مصاريف الصبح قبل قفل الشهر',
+      paymentMethod: 'cash',
+      status: 'settled',
+      createdAt: '2026-12-28T09:00:00.000Z'
+    }
+  ];
+
+  const closeTime = new Date('2026-12-28T12:00:00.000Z');
+  const before = computeAnalytics(st, 'month', 0, closeTime);
+  assert.equal(before.cur.incomeCollected, 10000);
+  assert.equal(before.cur.expense, 3500);
+  assert.equal(before.cur.netCash, 6500);
+
+  // Close month with carry-over enabled
+  const { closedRecord, activeMonthCycle, carryOverTx } = closeCurrentMonthInState(st, {
+    label: 'يناير 2027',
+    carryOver: true,
+    now: closeTime
+  });
+
+  assert.equal(closedRecord.incomeCollected, 10000);
+  assert.equal(closedRecord.expense, 3500);
+  assert.equal(closedRecord.netCash, 6500);
+  assert.equal(closedRecord.carryOverAmount, 6500);
+  assert.ok(carryOverTx && isCarryOverIncome(carryOverTx));
+  assert.equal(activeMonthCycle.label, 'يناير 2027');
+  assert.equal(st.closedMonths.length, 1);
+
+  // Add a new expense on the SAME day after closing
+  st.transactions.unshift({
+    id: 't_exp_new',
+    date: '2026-12-28',
+    type: 'expense',
+    amount: 200,
+    category: 'fuel',
+    description: 'بنزين في الشهر الجديد',
+    paymentMethod: 'cash',
+    status: 'settled',
+    createdAt: '2026-12-28T15:00:00.000Z'
+  });
+
+  // New month only includes carry-over + post-close expense (NOT the 9:00 AM expense!)
+  const after = computeAnalytics(st, 'month', 0, new Date('2026-12-28T16:00:00.000Z'));
+  assert.equal(after.curRange.label, 'يناير 2027');
+  assert.equal(after.cur.incomeCollected, 6500);
+  assert.equal(after.cur.expense, 200);
+  assert.equal(after.cur.netCash, 6300);
+
+  // Previous month (offset = -1) maps to the archived closed month accurately
+  const prev = computeAnalytics(st, 'month', -1, new Date('2026-12-28T16:00:00.000Z'));
+  assert.equal(prev.cur.incomeCollected, 10000);
+  assert.equal(prev.cur.expense, 3500);
+
+  // Hydrate preserves closedMonths and activeMonthCycle
+  const hydrated = hydrateState(JSON.parse(JSON.stringify(st)));
+  assert.equal(hydrated.closedMonths.length, 1);
+  assert.equal(hydrated.settings.activeMonthCycle.label, 'يناير 2027');
+
+  // Undo / reopen restores previous calendar month and removes auto carry-over tx
+  const reopened = reopenLastClosedMonthInState(hydrated);
+  assert.ok(reopened);
+  assert.equal(hydrated.closedMonths.length, 0);
+  assert.equal(hydrated.settings.activeMonthCycle, null);
+  assert.ok(!hydrated.transactions.some((t) => t.id === carryOverTx.id));
+  const restored = computeAnalytics(hydrated, 'month', 0, new Date('2026-12-28T16:00:00.000Z'));
+  assert.equal(restored.cur.incomeCollected, 10000);
+  assert.equal(restored.cur.expense, 3700);
+});
+

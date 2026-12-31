@@ -95,6 +95,7 @@ export function createUserSheetState() {
     learnedKeywords: {},
     hospitals: [...USER_HOSPITALS],
     assistantMessages: [],
+    closedMonths: [],
     deletedIds: [],
     settings: { ...structuredClone(DEFAULT_SETTINGS), isDemoData: false }
   };
@@ -115,6 +116,7 @@ export function createInitialState(withDemo = false) {
       learnedKeywords: {},
       hospitals: [...USER_HOSPITALS],
       assistantMessages: [],
+      closedMonths: [],
       deletedIds: [],
       settings: { ...structuredClone(DEFAULT_SETTINGS), isDemoData: false }
     };
@@ -379,6 +381,7 @@ export function hydrateState(raw) {
     learnedKeywords,
     hospitals,
     assistantMessages: Array.isArray(raw.assistantMessages) ? raw.assistantMessages.slice(-40) : [],
+    closedMonths: Array.isArray(raw.closedMonths) ? raw.closedMonths : [],
     deletedIds: Array.isArray(raw.deletedIds) ? raw.deletedIds : [],
     settings: {
       ...DEFAULT_SETTINGS,

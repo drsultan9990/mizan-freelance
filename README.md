@@ -29,7 +29,7 @@ Smart, privacy-first personal finance & cash-flow co-pilot built for **freelance
 ## 📱 التحميل والتشغيل الفوري / Download & Install
 
 ### 🤖 Android (APK جاهز للتثبيت)
-- **[⬇️ تحميل mizan-freelance-v1.0.0-release.apk مباشرة](https://github.com/drsultan9990/mizan-freelance/releases/download/v1.0.0/mizan-freelance-v1.0.0-release.apk)** (أو من [صفحة Releases](https://github.com/drsultan9990/mizan-freelance/releases/latest)).
+- **[⬇️ تحميل أحدث إصدار (`mizan-freelance-v1.1.0-release.apk`)](https://github.com/drsultan9990/mizan-freelance/releases/latest)**
 - يتضمن محرك القراءة المحلي (Tesseract.js OCR) باللغتين العربية والإنجليزية للعمل أوفلاين 100%.
 
 ### 🍎 iPhone / iPad (iOS Safari PWA)

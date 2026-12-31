@@ -27,7 +27,7 @@ export function fromIsoDate(iso) {
 }
 
 /** Get exact start/end Date bounds for a period ('week' | 'month' | 'year') with offset (0 = current, -1 = previous) */
-export function getPeriodRange(period, offset = 0, { weekStart = 6, refDate = new Date() } = {}) {
+export function getPeriodRange(period, offset = 0, { weekStart = 6, refDate = new Date(), activeMonthCycle = null, closedMonths = [] } = {}) {
   const base = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 12, 0, 0);
 
   if (period === 'week') {
@@ -71,7 +71,54 @@ export function getPeriodRange(period, offset = 0, { weekStart = 6, refDate = ne
     };
   }
 
-  // Default: month
+  // Month: custom active billing cycle / closed months archive if configured
+  if (activeMonthCycle && activeMonthCycle.startIso) {
+    if (offset === 0) {
+      const start = fromIsoDate(activeMonthCycle.startIso);
+      const nominalEnd = new Date(start.getFullYear(), start.getMonth() + 1, start.getDate() - 1, 12, 0, 0);
+      const end = base > nominalEnd ? new Date(base) : nominalEnd;
+      const totalDays = Math.max(1, Math.floor((end - start) / 86400000) + 1);
+      const defaultLabel = `دورة من ${start.getDate()} ${ARABIC_MONTHS_SHORT[start.getMonth()]}`;
+      const label = (activeMonthCycle.label || '').trim() || defaultLabel;
+      return {
+        period: 'month',
+        start,
+        end,
+        startIso: toIsoDate(start),
+        endIso: toIsoDate(end),
+        startedAt: activeMonthCycle.startedAt || '',
+        endedAt: '',
+        totalDays,
+        label,
+        shortTitle: 'الشهر الحالي',
+        isCustomCycle: true
+      };
+    }
+    if (offset < 0 && Array.isArray(closedMonths) && closedMonths.length > 0) {
+      const closed = closedMonths[Math.abs(offset) - 1];
+      if (closed && closed.startIso && closed.endIso) {
+        const start = fromIsoDate(closed.startIso);
+        const end = fromIsoDate(closed.endIso);
+        const totalDays = Math.max(1, Math.floor((end - start) / 86400000) + 1);
+        return {
+          period: 'month',
+          start,
+          end,
+          startIso: closed.startIso,
+          endIso: closed.endIso,
+          startedAt: closed.startedAt || '',
+          endedAt: closed.closedAt || '',
+          totalDays,
+          label: closed.label || `${closed.startIso} – ${closed.endIso}`,
+          shortTitle: offset === -1 ? 'الشهر السابق' : (closed.label || ''),
+          isCustomCycle: true,
+          closedRecord: closed
+        };
+      }
+    }
+  }
+
+  // Default: calendar month
   const start = new Date(base.getFullYear(), base.getMonth() + offset, 1, 12, 0, 0);
   const end = new Date(start.getFullYear(), start.getMonth() + 1, 0, 12, 0, 0);
   const label = `${ARABIC_MONTHS[start.getMonth()]} ${start.getFullYear()}`;
@@ -81,15 +128,23 @@ export function getPeriodRange(period, offset = 0, { weekStart = 6, refDate = ne
     end,
     startIso: toIsoDate(start),
     endIso: toIsoDate(end),
+    startedAt: '',
+    endedAt: '',
     totalDays: end.getDate(),
     label,
-    shortTitle: offset === 0 ? 'هذا الشهر' : (offset === -1 ? 'الشهر الماضي' : label)
+    shortTitle: offset === 0 ? 'هذا الشهر' : (offset === -1 ? 'الشهر الماضي' : label),
+    isCustomCycle: false
   };
 }
 
-/** Filter transactions inside [startIso, endIso] */
-export function filterByRange(transactions, startIso, endIso) {
-  return transactions.filter((t) => t.date >= startIso && t.date <= endIso);
+/** Filter transactions inside [startIso, endIso] with optional exact ISO timestamp bounds for mid-day month closing */
+export function filterByRange(transactions, startIso, endIso, { startedAt = '', endedAt = '' } = {}) {
+  return transactions.filter((t) => {
+    if (!t || !t.date || t.date < startIso || t.date > endIso) return false;
+    if (startedAt && t.date === startIso && (t.createdAt || '') < startedAt) return false;
+    if (endedAt && t.date === endIso && (t.createdAt || '') >= endedAt) return false;
+    return true;
+  });
 }
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -167,11 +222,23 @@ export function summarizeTransactions(txs) {
 /** Build full period analytics payload */
 export function computeAnalytics(state, period, offset = 0, refDate = new Date()) {
   const weekStart = state.settings.weekStart ?? 6;
-  const curRange = getPeriodRange(period, offset, { weekStart, refDate });
-  const prevRange = getPeriodRange(period, offset - 1, { weekStart, refDate });
+  const cycleOpts = {
+    weekStart,
+    refDate,
+    activeMonthCycle: state.settings?.activeMonthCycle || null,
+    closedMonths: state.closedMonths || []
+  };
+  const curRange = getPeriodRange(period, offset, cycleOpts);
+  const prevRange = getPeriodRange(period, offset - 1, cycleOpts);
 
-  const curTxs = filterByRange(state.transactions, curRange.startIso, curRange.endIso);
-  const prevTxs = filterByRange(state.transactions, prevRange.startIso, prevRange.endIso);
+  const curTxs = filterByRange(state.transactions, curRange.startIso, curRange.endIso, {
+    startedAt: curRange.startedAt,
+    endedAt: curRange.endedAt
+  });
+  const prevTxs = filterByRange(state.transactions, prevRange.startIso, prevRange.endIso, {
+    startedAt: prevRange.startedAt,
+    endedAt: prevRange.endedAt
+  });
 
   const cur = summarizeTransactions(curTxs);
   const prev = summarizeTransactions(prevTxs);
@@ -795,3 +862,108 @@ function buildInsights(ctx) {
 
   return list;
 }
+
+/** Suggest a clean Arabic label for the new month cycle starting on refDate */
+export function suggestNextMonthLabel(refDate = new Date()) {
+  const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 12, 0, 0);
+  if (d.getDate() >= 20) {
+    const next = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12, 0, 0);
+    return `${ARABIC_MONTHS[next.getMonth()]} ${next.getFullYear()}`;
+  }
+  return `دورة من ${d.getDate()} ${ARABIC_MONTHS[d.getMonth()]}`;
+}
+
+/**
+ * Close the current month as-is and start a brand-new financial month cycle.
+ * Preserves all historical transactions and archives a snapshot in state.closedMonths.
+ */
+export function closeCurrentMonthInState(state, { label = '', carryOver = false, carryOverAmount = null, now = new Date() } = {}) {
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const nowIso = nowDate.toISOString();
+  const todayIso = toIsoDate(nowDate);
+
+  const snap = computeAnalytics(state, 'month', 0, nowDate);
+  const prevCycle = state.settings?.activeMonthCycle ? { ...state.settings.activeMonthCycle } : null;
+  const closedEndIso = todayIso < snap.curRange.startIso ? snap.curRange.startIso : todayIso;
+
+  const carryVal = carryOver
+    ? r2(Math.max(0, carryOverAmount !== null && carryOverAmount !== undefined ? Number(carryOverAmount) || 0 : snap.cur.netCash))
+    : 0;
+
+  let carryOverTx = null;
+  if (carryVal > 0) {
+    const carryCreatedAt = new Date(nowDate.getTime() + 1).toISOString();
+    carryOverTx = {
+      id: `tx_carry_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: todayIso,
+      type: 'income',
+      amount: carryVal,
+      category: 'bonus',
+      categoryName: 'دخل إضافي',
+      description: `رصيد مرحل من ${snap.curRange.label}`,
+      paymentMethod: 'cash',
+      status: 'settled',
+      incomeFrequency: 'variable',
+      hospital: '',
+      anesthesiaType: '',
+      caseCount: 0,
+      collectedDate: todayIso,
+      rawInput: 'رصيد مرحّل عند إغلاق الشهر',
+      createdAt: carryCreatedAt,
+      updatedAt: carryCreatedAt
+    };
+    state.transactions.unshift(carryOverTx);
+  }
+
+  const closedRecord = {
+    id: `mc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    label: snap.curRange.label,
+    startIso: snap.curRange.startIso,
+    endIso: closedEndIso,
+    startedAt: prevCycle?.startedAt || '',
+    closedAt: nowIso,
+    wasCustomCycle: Boolean(prevCycle),
+    incomeCollected: snap.cur.incomeCollected,
+    expense: snap.cur.expense,
+    expenseCash: snap.cur.expenseCash,
+    expenseCredit: snap.cur.expenseCredit,
+    netCash: snap.cur.netCash,
+    net: snap.cur.net,
+    txCount: snap.cur.totalCount,
+    carryOverAmount: carryVal,
+    carryOverTxId: carryOverTx?.id || ''
+  };
+
+  if (!Array.isArray(state.closedMonths)) state.closedMonths = [];
+  state.closedMonths.unshift(closedRecord);
+
+  const nextLabel = String(label || '').trim() || suggestNextMonthLabel(nowDate);
+  const activeMonthCycle = {
+    startIso: todayIso,
+    startedAt: nowIso,
+    label: nextLabel
+  };
+  state.settings.activeMonthCycle = activeMonthCycle;
+
+  return { closedRecord, activeMonthCycle, carryOverTx };
+}
+
+/** Undo the most recent month close, restoring the previous cycle and removing its auto-created carry-over entry */
+export function reopenLastClosedMonthInState(state) {
+  if (!Array.isArray(state.closedMonths) || !state.closedMonths.length) return null;
+  const last = state.closedMonths.shift();
+  if (last.carryOverTxId && Array.isArray(state.transactions)) {
+    state.transactions = state.transactions.filter((t) => t.id !== last.carryOverTxId);
+  }
+  if (last.wasCustomCycle) {
+    state.settings.activeMonthCycle = {
+      startIso: last.startIso,
+      startedAt: last.startedAt || '',
+      label: last.label || ''
+    };
+  } else {
+    state.settings.activeMonthCycle = null;
+  }
+  return last;
+}
+
